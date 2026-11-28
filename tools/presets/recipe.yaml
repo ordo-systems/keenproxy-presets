@@ -175,3 +175,11 @@ presets:
     parts:
       - source: local
         files: [openai-additions.txt]
+
+  - id: meta
+    name: Meta
+    category: Social
+    description: Meta products and infrastructure including Facebook, Instagram, Threads, Messenger, WhatsApp, Meta AI, and Oculus.
+    parts:
+      - source: v2fly
+        files: [meta]
