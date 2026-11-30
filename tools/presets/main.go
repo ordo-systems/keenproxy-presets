@@ -162,6 +162,10 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	const discordSource = "discord-servers"
+	if _, exists := r.Sources[discordSource]; exists {
+		return fmt.Errorf("recipe source %q conflicts with the Discord hostname source", discordSource)
+	}
 	base, err := loadCatalog(o.base)
 	if err != nil {
 		return err
@@ -190,7 +194,6 @@ func run(o options) error {
 		return err
 	}
 	// Package the hostname source notice in the release and the importer's lock.
-	const discordSource = "discord-servers"
 	const discordLicensePath = "LICENSES/" + discordSource + ".txt"
 	const discordLicenseSHA = "c90e0f8a9aa9d203fab8d7fc1dbe9b8f81e9c94b89be0e35a6422bc77bd4a316"
 	license, err := os.ReadFile(filepath.Join(root, discordLicensePath))
