@@ -1,0 +1,112 @@
+name: Refresh Discord media snapshot
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: discord-media-refresh
+
+jobs:
+  collect:
+    if: github.repository == 'ordo-systems/keenproxy-presets' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.snapshot.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Collect and compare DNS snapshot
+        id: snapshot
+        run: |
+          set -euo pipefail
+          snapshot=tools/presets/data/discord-media.snapshot.txt
+          go run ./tools/presets -refresh-discord
+          if git diff --quiet -- "$snapshot"; then
+            echo 'The Discord media snapshot is unchanged.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff -- "$snapshot" > "$RUNNER_TEMP/discord-media.diff"
+          {
+            printf 'Review the `discord-media-refresh` diff artifact against `%s`.\n\n' "$GITHUB_SHA"
+            printf '```text\n'
+            git diff --stat -- "$snapshot"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.snapshot.outputs.changed == 'true'
+        with:
+          name: discord-media-refresh
+          path: ${{ runner.temp }}/discord-media.diff
+          if-no-files-found: error
+          retention-days: 7
+
+  propose:
+    needs: collect
+    if: needs.collect.outputs.changed == 'true' && vars.DISCORD_MEDIA_APP_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: discord-media-updates
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check for an open proposal
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.head.repo.full_name == .base.repo.full_name and (.head.ref | startswith("chore/update-discord-media/"))) | .html_url')
+          if [[ -n "$existing" ]]; then
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+            printf 'An earlier proposal remains open; review the latest diff before merging:\n\n%s\n' "$existing" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.pending.outputs.exists != 'true'
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.pending.outputs.exists != 'true'
+        with:
+          name: discord-media-refresh
+          path: ${{ runner.temp }}
+      - name: Apply the collected patch
+        if: steps.pending.outputs.exists != 'true'
+        run: git apply --include=tools/presets/data/discord-media.snapshot.txt "$RUNNER_TEMP/discord-media.diff"
+      - name: Create Discord refresh App token
+        if: steps.pending.outputs.exists != 'true'
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DISCORD_MEDIA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DISCORD_MEDIA_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose snapshot for review
+        if: steps.pending.outputs.exists != 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        with:
+          token: ${{ steps.app.outputs.token }}
+          base: main
+          # Proposal branches cannot be deleted or force-updated under repository rules.
+          branch: chore/update-discord-media/${{ github.run_id }}-${{ github.run_attempt }}
+          delete-branch: false
+          add-paths: tools/presets/data/discord-media.snapshot.txt
+          commit-message: 'chore(presets): refresh Discord media snapshot'
+          title: 'chore(presets): refresh Discord media snapshot'
+          body: |
+            Updates the exact IPv4 addresses observed by querying the declared Discord Finland hostnames.
+            Review the hostname/address changes before merging; this does not publish a catalog release.
