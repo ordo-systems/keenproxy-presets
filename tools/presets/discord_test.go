@@ -84,6 +84,17 @@ func discordFixture() *discordSnapshot {
 	return s
 }
 
+func TestDiscordSnapshotAcceptsCRLF(t *testing.T) {
+	want := discordFixture().marshal()
+	s, err := parseDiscordSnapshot(strings.ReplaceAll(want, "\n", "\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.marshal(); got != want {
+		t.Fatal("CRLF checkout changed the snapshot")
+	}
+}
+
 func TestDiscordSnapshotRejectsMalformed(t *testing.T) {
 	s := discordFixture().marshal()
 	for name, candidate := range map[string]string{
@@ -117,8 +128,10 @@ func TestDiscordPublicIPv4(t *testing.T) {
 
 func TestDiscordDNSAnswer(t *testing.T) {
 	const good = `{"Status":0,"TC":false,"Question":[{"name":"finland14000.discord.gg.","type":1}],"Answer":[{"name":"finland14000.discord.gg.","type":1,"data":"11.0.0.1"}]}`
-	if got, err := parseDiscordA(discordHost(0), []byte(good)); err != nil || !slices.Equal(got, []netip.Addr{netip.MustParseAddr("11.0.0.1")}) {
-		t.Fatalf("direct A answer: got %v, %v", got, err)
+	for _, reply := range []string{good, strings.ReplaceAll(good, "finland14000.discord.gg.", "Finland14000.Discord.GG.")} {
+		if got, err := parseDiscordA(discordHost(0), []byte(reply)); err != nil || !slices.Equal(got, []netip.Addr{netip.MustParseAddr("11.0.0.1")}) {
+			t.Fatalf("direct A answer: got %v, %v", got, err)
+		}
 	}
 	for name, reply := range map[string]string{
 		"malformed":       `{"Status":0`,

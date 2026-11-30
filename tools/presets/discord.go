@@ -79,7 +79,7 @@ func loadDiscordSnapshot(path string) (*discordSnapshot, error) {
 }
 
 func parseDiscordSnapshot(raw string) (*discordSnapshot, error) {
-	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(raw, "\r\n", "\n"), "\n"), "\n")
 	if len(lines) != 2+discordHostCount {
 		return nil, fmt.Errorf("expected two provenance lines and %d hostname rows, got %d lines", discordHostCount, len(lines))
 	}
@@ -285,7 +285,10 @@ func parseDiscordA(host string, raw []byte) ([]netip.Addr, error) {
 		return nil, errors.New("truncated DNS answer")
 	}
 	name := dns.Fqdn(host)
-	if len(reply.Question) != 1 || reply.Question[0].Name != name || reply.Question[0].Type != dns.TypeA {
+	matchesName := func(got string) bool {
+		return strings.HasSuffix(got, ".") && dns.CanonicalName(got) == name
+	}
+	if len(reply.Question) != 1 || !matchesName(reply.Question[0].Name) || reply.Question[0].Type != dns.TypeA {
 		return nil, errors.New("unexpected DNS question")
 	}
 	if len(reply.Answer) == 0 {
@@ -293,7 +296,7 @@ func parseDiscordA(host string, raw []byte) ([]netip.Addr, error) {
 	}
 	addrs := make([]netip.Addr, 0, len(reply.Answer))
 	for _, a := range reply.Answer {
-		if a.Name != name || a.Type != dns.TypeA {
+		if !matchesName(a.Name) || a.Type != dns.TypeA {
 			return nil, errors.New("unexpected DNS answer (only direct A records are accepted)")
 		}
 		addr, err := netip.ParseAddr(a.Data)
