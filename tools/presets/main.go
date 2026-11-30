@@ -189,6 +189,23 @@ func run(o options) error {
 	if err := includeDiscordPrefixes(legacy, managed, discordPrefixes); err != nil {
 		return err
 	}
+	// Package the hostname source notice in the release and the importer's lock.
+	const discordSource = "discord-servers"
+	const discordLicensePath = "LICENSES/" + discordSource + ".txt"
+	const discordLicenseSHA = "c90e0f8a9aa9d203fab8d7fc1dbe9b8f81e9c94b89be0e35a6422bc77bd4a316"
+	license, err := os.ReadFile(filepath.Join(root, discordLicensePath))
+	if err != nil {
+		return err
+	}
+	if hashBytes(license) != discordLicenseSHA {
+		return errors.New("Discord hostname source license hash mismatch")
+	}
+	sources[discordSource] = &loadedSource{licenseText: license}
+	lockSources[discordSource] = lockSource{
+		URL: "https://github.com/Maks-gaming/discord-servers", Revision: discordHostnameRevision,
+		License: "MIT", LicenseSHA256: discordLicenseSHA, LicenseFile: discordLicensePath,
+		Files: []string{"data/voice-domain-list.txt"},
+	}
 	out, err := assembleCatalog(legacy, managed, order)
 	if err != nil {
 		return err

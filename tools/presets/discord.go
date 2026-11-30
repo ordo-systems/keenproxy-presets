@@ -33,6 +33,8 @@ const (
 	discordHostCount    = discordLast - discordFirst + 1
 )
 
+const discordHostnameRevision = "54ccc5b89a31b5e38514e4b6ac3414fa08a37024"
+
 var discordRegionName = regexp.MustCompile(`^[a-z]+(-[a-z]+)*$`)
 
 // IANA special-purpose space not already excluded by IsGlobalUnicast or IsPrivate.
@@ -242,7 +244,7 @@ func loadDiscordPrefixes(root string) ([]string, string, error) {
 	var distinct map[netip.Addr]struct{}
 	var note strings.Builder
 	note.WriteString("## Discord media IPv4\n\nThe `discord` preset includes one exact `/32` per distinct public IPv4 address in the committed snapshots. These cover only the listed hostnames, not all Discord media endpoints or regions. No aliases or provider subnets are included.\n\n")
-	fmt.Fprintf(&note, "Addresses were observed via [Google Public DNS](%s). Finland retains the range reported in [KeenProxy #87](https://github.com/ordo-systems/keen-proxy/issues/87). The other snapshots use candidate names from [Maks-gaming/discord-servers](https://github.com/Maks-gaming/discord-servers/blob/54ccc5b89a31b5e38514e4b6ac3414fa08a37024/data/voice-domain-list.txt), not its IP lists.\n\n", discordResolver)
+	fmt.Fprintf(&note, "Addresses were observed via [Google Public DNS](%s). Finland retains the range reported in [KeenProxy #87](https://github.com/ordo-systems/keen-proxy/issues/87). The other snapshots use candidate names from [Maks-gaming/discord-servers](https://github.com/Maks-gaming/discord-servers/blob/%s/data/voice-domain-list.txt), not its IP lists. The MIT notice is in `LICENSES/discord-servers.txt`.\n\n", discordResolver, discordHostnameRevision)
 	for _, source := range sources {
 		s, err := loadDiscordSnapshot(filepath.Join(root, source.path), source.region)
 		if err != nil {
