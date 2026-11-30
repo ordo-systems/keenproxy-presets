@@ -100,13 +100,22 @@ jobs:
           [[ "$tag" =~ $stable ]]
           test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)"
 
-          if existing=$(gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease'); then
-            if [[ "$existing" != false ]]; then
+          assets=(presets.json PRESET_SOURCES.md sources.lock.json keenproxy-preset-notices.tar.gz SHA256SUMS)
+          if existing=$(gh release view "$tag" --json isDraft,isPrerelease,assets); then
+            if ! jq -e '.isDraft == false and .isPrerelease == false' <<< "$existing" >/dev/null; then
               echo "Release $tag is a draft or prerelease; refusing to change it." >&2
+              exit 1
+            fi
+            published_assets=$(jq -r '.assets[].name' <<< "$existing")
+            missing=()
+            for asset in "${assets[@]}"; do
+              grep -Fxq -- "$asset" <<< "$published_assets" || missing+=("$asset")
+            done
+            if (( ${#missing[@]} )); then
+              echo "Release $tag is missing assets: ${missing[*]}" >&2
               exit 1
             fi
             echo "Release $tag is already published."
             exit 0
           fi
-          gh release create "$tag" --verify-tag --generate-notes \
-            presets.json PRESET_SOURCES.md sources.lock.json keenproxy-preset-notices.tar.gz SHA256SUMS
+          gh release create "$tag" --verify-tag --generate-notes "${assets[@]}"
