@@ -1,0 +1,29 @@
+# resolver: https://dns.google/resolve
+# observed_at: 2026-11-30T09:00:43Z
+santiago11000.discord.gg 34.0.61.63
+santiago11001.discord.gg 34.0.59.206
+santiago11003.discord.gg 34.0.51.220
+santiago11004.discord.gg 34.0.60.99
+santiago11005.discord.gg 34.0.49.205
+santiago11006.discord.gg 34.0.50.221
+santiago11007.discord.gg 34.0.57.107
+santiago11008.discord.gg 34.0.48.38
+santiago11009.discord.gg 34.0.54.153
+santiago11010.discord.gg 34.0.52.51
+santiago11013.discord.gg 34.0.60.160
+santiago11014.discord.gg 34.0.48.189
+santiago11016.discord.gg 34.0.62.249
+santiago11018.discord.gg 34.0.59.189
+santiago11019.discord.gg 34.0.52.5
+santiago11020.discord.gg 34.0.56.59
+santiago11021.discord.gg 34.0.61.110
+santiago11022.discord.gg 34.0.48.105
+santiago11025.discord.gg 34.0.52.184
+santiago11026.discord.gg 34.0.59.83
+santiago11028.discord.gg 34.0.52.157
+santiago11029.discord.gg 34.0.54.6
+santiago11031.discord.gg 34.0.48.218
+santiago11032.discord.gg 34.0.48.90
+santiago11033.discord.gg 34.0.50.168
+santiago11036.discord.gg 34.0.56.6
+santiago11037.discord.gg 34.0.63.133

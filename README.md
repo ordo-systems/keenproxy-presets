@@ -17,3 +17,28 @@ GitHub Actions builds on PRs and `main` without writing to branches. Push a revi
 Generator code and project-authored seed files use GPL-3.0-only. The preserved upstream data retains its own [licenses](LICENSES/).
 
 The normal build and release do not depend on live DNS. Run the `Catalog` workflow manually to request a separate live DNS audit.
+
+## Discord media addresses
+
+The `discord` preset keeps its domain rules and adds one IPv4 `/32` per distinct address in the committed DNS snapshots. The [Finland snapshot](tools/presets/data/discord-media.snapshot.txt) retains `finland14000.discord.gg` through `finland14147.discord.gg`, the range reported in [KeenProxy #87](https://github.com/ordo-systems/keen-proxy/issues/87). The [other snapshots](tools/presets/data/discord-media) add Santiago (27 hosts), South Korea (133), Tel Aviv (15), US South (36), and Stage Scale (6, a media category rather than a region).
+
+The additional candidate hostnames came from the [published domain list in Maks-gaming/discord-servers](https://github.com/Maks-gaming/discord-servers/blob/54ccc5b89a31b5e38514e4b6ac3414fa08a37024/data/voice-domain-list.txt). We queried those names independently via [Google Public DNS](https://developers.google.com/speed/public-dns/docs/doh/json), not the upstream IP or CIDR lists. The published US East candidate returned a CNAME; the [archived Warsaw and Singapore candidates](https://github.com/GhostRooter0953/discord-voice-ips/tree/398463da6b01f18277b7d066dcc793a807ea65e2/regions) returned no `A` records. None of those results is included.
+
+These are only the directly verified IPv4 addresses for the listed names, not full coverage of Discord voice or video. [Discord has moved much of its voice and video traffic to Cloudflare's edge](https://discord.com/blog/how-we-moved-discord-voice-to-the-edge); shared edge ranges, CNAME targets, and whole provider subnets are out of scope. Each snapshot records the resolver, UTC observation time, and exact hostname-to-address mapping. Builds and releases use the committed files, not live Discord DNS.
+
+To propose a refresh from the repository root:
+
+```sh
+go run ./tools/presets -refresh-discord
+git diff -- tools/presets/data/discord-media.snapshot.txt ':(glob)tools/presets/data/discord-media/*.txt'
+```
+
+The refresh queries only the hostnames already present in the snapshots, with at most 12 concurrent requests and five seconds per request. Within each snapshot, every hostname must return direct, non-truncated public IPv4 answers. A snapshot must contain at least 90% as many distinct addresses as hostnames, and refresh rejects a drop of more than 10% from that snapshot's previous address count. On a regional failure, the old file stays intact and the command warns on stderr while continuing with the other regions. If every region fails, the command exits nonzero. If a mapping is unchanged, its timestamp stays intact.
+
+To change the scope, review the exact hostname list and corresponding direct DNS observations together. Each `tools/presets/data/discord-media/<region>.txt` file declares its own scope with lexically sorted `<region><digits>.discord.gg` names and unique, numerically sorted addresses per name. The refresh does not discover new hostnames.
+
+The **Refresh Discord media snapshot** workflow runs daily at 04:17 UTC and on manual dispatch from `main`. It publishes a reviewable diff of successful changes, even if another region failed; regional failures appear in the run summary. Without credentials, maintainers can apply that diff on a branch based on the commit in the job summary and open a PR themselves.
+
+To enable PR creation, install a GitHub App scoped to this repository with Contents and Pull requests write permissions. Restrict the `discord-media-updates` Actions environment to `main` and store the App private key there as `DISCORD_MEDIA_APP_PRIVATE_KEY`. Then set the repository Actions variable `DISCORD_MEDIA_APP_CLIENT_ID`.
+
+The App opens one proposal at a time on a new `chore/update-discord-media/…` branch. It does not rewrite branches, merge changes, or publish releases. Before merging, compare the proposal with the latest refresh diff and any regional warnings. Close a stale proposal and dispatch the workflow again to propose a replacement. Publish the catalog through the normal tagged release process.

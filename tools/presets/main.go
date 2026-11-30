@@ -1,5 +1,5 @@
-// Command presets generates the bundled domain preset catalog from pinned
-// open sources and project-owned seed lists.
+// Command presets generates the bundled routing preset catalog from pinned
+// open sources and project-owned snapshots and seed lists.
 package main
 
 import (
@@ -112,7 +112,7 @@ type loadedSource struct {
 
 type options struct {
 	recipe, base, out, lock, snapshot, snapshotOut, notices, sourcesDoc, licenses, cache, sourceRoot string
-	check, dnsEnabled, offline                                                                       bool
+	check, dnsEnabled, offline, refreshDiscord                                                       bool
 }
 
 func main() {
@@ -131,6 +131,7 @@ func main() {
 	flag.BoolVar(&o.check, "check", false, "verify generated files without writing them")
 	flag.BoolVar(&o.dnsEnabled, "dns", false, "verify newly added domains resolve")
 	flag.BoolVar(&o.offline, "offline", false, "do not download missing source archives")
+	flag.BoolVar(&o.refreshDiscord, "refresh-discord", false, "refresh the pinned Discord media DNS snapshots")
 	flag.Parse()
 	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "presets:", err)
@@ -143,9 +144,27 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	if o.refreshDiscord {
+		if o.offline || o.check || o.dnsEnabled {
+			return errors.New("-refresh-discord cannot be combined with -offline, -check, or -dns")
+		}
+		client := &http.Client{
+			Timeout: 5 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		return refreshDiscordSnapshots(context.Background(), root, func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return lookupDiscordA(ctx, client, host)
+		}, os.Stderr)
+	}
 	r, err := loadRecipe(o.recipe)
 	if err != nil {
 		return err
+	}
+	const discordSource = "discord-servers"
+	if _, exists := r.Sources[discordSource]; exists {
+		return fmt.Errorf("recipe source %q conflicts with the Discord hostname source", discordSource)
 	}
 	base, err := loadCatalog(o.base)
 	if err != nil {
@@ -166,6 +185,29 @@ func run(o options) error {
 	legacy, err := loadCatalog(filepath.Join(root, "tools/presets/compatibility.json"))
 	if err != nil {
 		return fmt.Errorf("compatibility catalog: %w", err)
+	}
+	discordPrefixes, discordNote, err := loadDiscordPrefixes(root)
+	if err != nil {
+		return err
+	}
+	if err := includeDiscordPrefixes(legacy, managed, discordPrefixes); err != nil {
+		return err
+	}
+	// Package the hostname source notice in the release and the importer's lock.
+	const discordLicensePath = "LICENSES/" + discordSource + ".txt"
+	const discordLicenseSHA = "c90e0f8a9aa9d203fab8d7fc1dbe9b8f81e9c94b89be0e35a6422bc77bd4a316"
+	license, err := os.ReadFile(filepath.Join(root, discordLicensePath))
+	if err != nil {
+		return err
+	}
+	if hashBytes(license) != discordLicenseSHA {
+		return errors.New("Discord hostname source license hash mismatch")
+	}
+	sources[discordSource] = &loadedSource{licenseText: license}
+	lockSources[discordSource] = lockSource{
+		URL: "https://github.com/Maks-gaming/discord-servers", Revision: discordHostnameRevision,
+		License: "MIT", LicenseSHA256: discordLicenseSHA, LicenseFile: discordLicensePath,
+		Files: []string{"data/voice-domain-list.txt"},
 	}
 	out, err := assembleCatalog(legacy, managed, order)
 	if err != nil {
@@ -190,7 +232,7 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	sourcesDoc := []byte("# Preset sources\n\n" + renderSourcesBlock(r, lockSources))
+	sourcesDoc := []byte("# Preset sources\n\n" + renderSourcesBlock(r, lockSources) + discordNote)
 	if o.dnsEnabled {
 		if err := checkAddedDomains(base, out); err != nil {
 			return err

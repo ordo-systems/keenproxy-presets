@@ -1,0 +1,8 @@
+# resolver: https://dns.google/resolve
+# observed_at: 2026-11-30T09:00:43Z
+stage-scale10021.discord.gg 34.4.28.170
+stage-scale10022.discord.gg 35.215.108.111
+stage-scale10023.discord.gg 35.215.85.252
+stage-scale10024.discord.gg 35.215.83.0
+stage-scale10026.discord.gg 35.215.126.35
+stage-scale10029.discord.gg 34.4.29.239
