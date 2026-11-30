@@ -12,7 +12,9 @@ go run ./tools/presets -offline -check
 
 The optional DNS check uses two public resolvers; it accepts `NODATA` for names used as wildcard suffixes. Generated output goes to `dist/`. Source archive and license hashes are checked before use. A preserved input snapshot is reviewed with recipe changes; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
-GitHub Actions builds on PRs and `main` without writing to branches. Push a reviewed `vX.Y.Z` tag to publish `presets.json`, `PRESET_SOURCES.md`, the source lock, the notices archive and `SHA256SUMS`. The publisher verifies hashes and does not overwrite an existing release. Consumers should pin the tag and checksum, not fetch `latest` at runtime.
+GitHub Actions builds on PRs and `main` without writing to branches. After a successful build of the current tip of `main`, the same workflow run creates the next stable tag and publishes `presets.json`, `PRESET_SOURCES.md`, the source lock, the notices archive and `SHA256SUMS`. Superseded `main` runs do not publish. A push of a reviewed `vX.Y.Z` tag also publishes.
+
+The publisher verifies hashes and does not overwrite an existing release. If publication fails after tagging, rerun the failed job while the commit is still the tip of `main` to reuse the tag. If there is already a draft or an incomplete published release, review and recover it manually using the verified artifact; the workflow will not modify it. Consumers should pin the tag and checksum, not fetch `latest` at runtime.
 
 Generator code and project-authored seed files use GPL-3.0-only. The preserved upstream data retains its own [licenses](LICENSES/).
 
