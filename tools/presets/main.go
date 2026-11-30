@@ -131,7 +131,7 @@ func main() {
 	flag.BoolVar(&o.check, "check", false, "verify generated files without writing them")
 	flag.BoolVar(&o.dnsEnabled, "dns", false, "verify newly added domains resolve")
 	flag.BoolVar(&o.offline, "offline", false, "do not download missing source archives")
-	flag.BoolVar(&o.refreshDiscord, "refresh-discord", false, "refresh the pinned Discord media DNS snapshot")
+	flag.BoolVar(&o.refreshDiscord, "refresh-discord", false, "refresh the pinned Discord media DNS snapshots")
 	flag.Parse()
 	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "presets:", err)
@@ -144,7 +144,6 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	discordPath := filepath.Join(root, discordSnapshotPath)
 	if o.refreshDiscord {
 		if o.offline || o.check || o.dnsEnabled {
 			return errors.New("-refresh-discord cannot be combined with -offline, -check, or -dns")
@@ -155,9 +154,9 @@ func run(o options) error {
 				return http.ErrUseLastResponse
 			},
 		}
-		return refreshDiscordSnapshot(context.Background(), discordPath, func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return refreshDiscordSnapshots(context.Background(), root, func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return lookupDiscordA(ctx, client, host)
-		})
+		}, os.Stderr)
 	}
 	r, err := loadRecipe(o.recipe)
 	if err != nil {
@@ -183,11 +182,11 @@ func run(o options) error {
 	if err != nil {
 		return fmt.Errorf("compatibility catalog: %w", err)
 	}
-	discord, err := loadDiscordSnapshot(discordPath)
+	discordPrefixes, discordNote, err := loadDiscordPrefixes(root)
 	if err != nil {
 		return err
 	}
-	if err := includeDiscordPrefixes(legacy, managed, discord); err != nil {
+	if err := includeDiscordPrefixes(legacy, managed, discordPrefixes); err != nil {
 		return err
 	}
 	out, err := assembleCatalog(legacy, managed, order)
@@ -213,7 +212,7 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	sourcesDoc := []byte("# Preset sources\n\n" + renderSourcesBlock(r, lockSources) + discord.sourceNote())
+	sourcesDoc := []byte("# Preset sources\n\n" + renderSourcesBlock(r, lockSources) + discordNote)
 	if o.dnsEnabled {
 		if err := checkAddedDomains(base, out); err != nil {
 			return err

@@ -28,17 +28,30 @@ jobs:
         id: snapshot
         run: |
           set -euo pipefail
-          snapshot=tools/presets/data/discord-media.snapshot.txt
-          go run ./tools/presets -refresh-discord
-          if git diff --quiet -- "$snapshot"; then
-            echo 'The Discord media snapshot is unchanged.' >> "$GITHUB_STEP_SUMMARY"
+          snapshots=(tools/presets/data/discord-media.snapshot.txt ':(glob)tools/presets/data/discord-media/*.txt')
+          refresh_log="$RUNNER_TEMP/discord-media-refresh.stderr"
+          refresh_status=0
+          go run ./tools/presets -refresh-discord 2>"$refresh_log" || refresh_status=$?
+          if [[ -s "$refresh_log" ]]; then
+            cat "$refresh_log" >&2
+            {
+              printf 'Discord media refresh diagnostics:\n\n```text\n'
+              cat "$refresh_log"
+              printf '```\n\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if (( refresh_status != 0 )); then
+            exit "$refresh_status"
+          fi
+          if git diff --quiet --no-renames --diff-filter=M -- "${snapshots[@]}"; then
+            echo 'No Discord media snapshot changes were collected.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git diff -- "$snapshot" > "$RUNNER_TEMP/discord-media.diff"
+          git diff --no-renames --diff-filter=M -- "${snapshots[@]}" > "$RUNNER_TEMP/discord-media.diff"
           {
             printf 'Review the `discord-media-refresh` diff artifact against `%s`.\n\n' "$GITHUB_SHA"
             printf '```text\n'
-            git diff --stat -- "$snapshot"
+            git diff --stat --no-renames --diff-filter=M -- "${snapshots[@]}"
             printf '```\n'
           } >> "$GITHUB_STEP_SUMMARY"
           echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -84,7 +97,20 @@ jobs:
           path: ${{ runner.temp }}
       - name: Apply the collected patch
         if: steps.pending.outputs.exists != 'true'
-        run: git apply --include=tools/presets/data/discord-media.snapshot.txt "$RUNNER_TEMP/discord-media.diff"
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/discord-media.diff"
+          summary=$(git apply --summary "$patch")
+          if [[ -n "$summary" ]]; then
+            echo 'Expected only edits to existing snapshot files.' >&2
+            exit 1
+          fi
+          # git apply uses first-match patterns, where * can span directories.
+          git apply \
+            --exclude='tools/presets/data/discord-media/*/*' \
+            --include='tools/presets/data/discord-media.snapshot.txt' \
+            --include='tools/presets/data/discord-media/*.txt' \
+            "$patch"
       - name: Create Discord refresh App token
         if: steps.pending.outputs.exists != 'true'
         id: app
@@ -104,9 +130,12 @@ jobs:
           # Proposal branches cannot be deleted or force-updated under repository rules.
           branch: chore/update-discord-media/${{ github.run_id }}-${{ github.run_attempt }}
           delete-branch: false
-          add-paths: tools/presets/data/discord-media.snapshot.txt
+          add-paths: |
+            tools/presets/data/discord-media.snapshot.txt
+            :(glob)tools/presets/data/discord-media/*.txt
           commit-message: 'chore(presets): refresh Discord media snapshot'
           title: 'chore(presets): refresh Discord media snapshot'
           body: |
-            Updates the exact IPv4 addresses observed by querying the declared Discord Finland hostnames.
-            Review the hostname/address changes before merging; this does not publish a catalog release.
+            Updates the exact IPv4 addresses observed for the declared Discord media hostnames.
+            Review the changed snapshots and any regional warnings in the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+            This does not publish a catalog release.

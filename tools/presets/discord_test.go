@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,11 +16,8 @@ import (
 )
 
 func TestDiscordCatalogExport(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("data", filepath.Base(discordSnapshotPath)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := parseDiscordSnapshot(string(raw))
+	root := filepath.Join("..", "..")
+	prefixes, note, err := loadDiscordPrefixes(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +26,7 @@ func TestDiscordCatalogExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	managed := map[string]preset{}
-	if err := includeDiscordPrefixes(legacy, managed, snapshot); err != nil {
+	if err := includeDiscordPrefixes(legacy, managed, prefixes); err != nil {
 		t.Fatal(err)
 	}
 	out, err := assembleCatalog(legacy, managed, nil)
@@ -45,9 +43,23 @@ func TestDiscordCatalogExport(t *testing.T) {
 	}
 
 	expected := map[string]bool{}
-	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n")[2:] {
-		for _, ip := range strings.Fields(line)[1:] {
-			expected[ip+"/32"] = true
+	regional, err := filepath.Glob(filepath.Join(root, discordRegionalDir, "*.txt"))
+	if err != nil || len(regional) == 0 {
+		t.Fatalf("expected checked-in regional snapshots: %v", err)
+	}
+	for _, path := range append([]string{filepath.Join(root, discordSnapshotPath)}, regional...) {
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !strings.Contains(note, "`"+filepath.ToSlash(rel)+"`") {
+			t.Fatalf("missing source note for %s: %v", path, err)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n")[2:] {
+			for _, ip := range strings.Fields(line)[1:] {
+				expected[ip+"/32"] = true
+			}
 		}
 	}
 	if len(exported) != len(legacy) || len(expected) == 0 {
@@ -74,11 +86,17 @@ func TestDiscordCatalogExport(t *testing.T) {
 }
 
 func discordFixture() *discordSnapshot {
-	s := &discordSnapshot{observedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	s := &discordSnapshot{
+		observedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		rows:       make([]discordRow, discordHostCount),
+	}
 	for i := range s.rows {
-		s.rows[i] = []netip.Addr{
-			netip.AddrFrom4([4]byte{11, 0, 0, byte(i + 1)}),
-			netip.AddrFrom4([4]byte{11, 0, 1, byte(i + 1)}),
+		s.rows[i] = discordRow{
+			host: discordHost(i),
+			addrs: []netip.Addr{
+				netip.AddrFrom4([4]byte{11, 0, 0, byte(i + 1)}),
+				netip.AddrFrom4([4]byte{11, 0, 1, byte(i + 1)}),
+			},
 		}
 	}
 	return s
@@ -86,7 +104,7 @@ func discordFixture() *discordSnapshot {
 
 func TestDiscordSnapshotAcceptsCRLF(t *testing.T) {
 	want := discordFixture().marshal()
-	s, err := parseDiscordSnapshot(strings.ReplaceAll(want, "\n", "\r\n"))
+	s, err := parseDiscordSnapshot(discordFinland, strings.ReplaceAll(want, "\n", "\r\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +126,64 @@ func TestDiscordSnapshotRejectsMalformed(t *testing.T) {
 		"malformed IP":    strings.Replace(s, "11.0.0.1 ", "11.0.0.1/24 ", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := parseDiscordSnapshot(candidate); err == nil {
+			if _, err := parseDiscordSnapshot(discordFinland, candidate); err == nil {
 				t.Fatal("accepted malformed snapshot")
+			}
+		})
+	}
+}
+
+const discordTestHeader = discordResolverLine + "\n" + discordObservedKey + "2026-01-01T00:00:00Z\n"
+
+func TestDiscordRegionalCatalog(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, discordSnapshotPath), discordFixture().marshal())
+	dir := filepath.Join(root, discordRegionalDir)
+	writeFile(t, filepath.Join(dir, "us-south.txt"), discordTestHeader+"us-south6.discord.gg 11.2.0.1\n")
+	writeFile(t, filepath.Join(dir, "stage-scale.txt"), discordTestHeader+
+		"stage-scale10.discord.gg 11.0.0.2 11.0.0.10\nstage-scale2.discord.gg 11.2.0.1\n")
+	writeFile(t, filepath.Join(dir, "nested", "ignored.txt"), "not a source")
+
+	prefixes, _, err := loadDiscordPrefixes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both regions share one address; Stage Scale also shares two with Finland.
+	if len(prefixes) != 2*discordHostCount+1 || !slices.Contains(prefixes, "11.2.0.1/32") || !slices.IsSorted(prefixes) {
+		t.Fatalf("unexpected combined prefixes: %d entries", len(prefixes))
+	}
+}
+
+func TestDiscordRegionalCatalogRejectsInvalid(t *testing.T) {
+	const host1 = "stage-scale10.discord.gg"
+	const host2 = "stage-scale2.discord.gg"
+	const valid = discordTestHeader + host1 + " 11.0.0.2 11.0.0.10\n" + host2 + " 11.0.0.3\n"
+	for _, tc := range []struct {
+		name, file, snapshot, want string
+	}{
+		{"empty", "stage-scale.txt", "", "at least one hostname"},
+		{"no hosts", "stage-scale.txt", discordTestHeader, "at least one hostname"},
+		{"bad region", "Stage-scale.txt", valid, "invalid Discord region"},
+		{"duplicate Finland", "finland.txt", valid, "original snapshot path"},
+		{"wrong timestamp", "stage-scale.txt", strings.Replace(valid, "Z\n", "+00:00\n", 1), "timestamp must be in UTC"},
+		{"wrong region", "stage-scale.txt", strings.Replace(valid, host1, "santiago10.discord.gg", 1), "invalid stage-scale hostname"},
+		{"wrong suffix", "stage-scale.txt", strings.Replace(valid, host1, host1+".example", 1), "invalid stage-scale hostname"},
+		{"trailing dot", "stage-scale.txt", strings.Replace(valid, host1, host1+".", 1), "invalid stage-scale hostname"},
+		{"non-numeric", "stage-scale.txt", strings.Replace(valid, host1, "stage-scalea.discord.gg", 1), "invalid stage-scale hostname"},
+		{"duplicate host", "stage-scale.txt", strings.Replace(valid, host2, host1, 1), "unique and lexically sorted"},
+		{"unsorted hosts", "stage-scale.txt", discordTestHeader + host2 + " 11.0.0.2\n" + host1 + " 11.0.0.3\n", "unique and lexically sorted"},
+		{"private IP", "stage-scale.txt", strings.Replace(valid, "11.0.0.2", "192.168.1.1", 1), "non-public IPv4"},
+		{"duplicate IP", "stage-scale.txt", strings.Replace(valid, "11.0.0.10", "11.0.0.2", 1), "unique and numerically sorted"},
+		{"unsorted IPs", "stage-scale.txt", strings.Replace(valid, "11.0.0.2 11.0.0.10", "11.0.0.10 11.0.0.2", 1), "unique and numerically sorted"},
+		{"collapsed", "stage-scale.txt", discordTestHeader + host1 + " 11.0.0.2\n" + host2 + " 11.0.0.2\n", "only 1 distinct addresses"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, discordSnapshotPath), discordFixture().marshal())
+			writeFile(t, filepath.Join(root, discordRegionalDir, tc.file), tc.snapshot)
+			_, _, err := loadDiscordPrefixes(root)
+			if err == nil || !strings.Contains(err.Error(), tc.file) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("build error = %v, want %s: %s", err, tc.file, tc.want)
 			}
 		})
 	}
@@ -156,8 +230,8 @@ func TestDiscordRefresh(t *testing.T) {
 	seed := discordFixture()
 	previous := seed.marshal()
 	known := make(map[string]int, discordHostCount)
-	for i := range seed.rows {
-		known[discordHost(i)] = i
+	for i, row := range seed.rows {
+		known[row.host] = i
 	}
 	for _, tc := range []struct {
 		name    string
@@ -172,15 +246,15 @@ func TestDiscordRefresh(t *testing.T) {
 		{"changed", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "discord.snapshot")
+			path := filepath.Join(t.TempDir(), filepath.Base(discordSnapshotPath))
 			writeFile(t, path, previous)
 			replacement := netip.MustParseAddr("11.0.0.2") // Also belongs to the next hostname.
-			err := refreshDiscordSnapshot(t.Context(), path, func(_ context.Context, hostname string) ([]netip.Addr, error) {
+			err := refreshDiscordSnapshot(t.Context(), path, discordFinland, func(_ context.Context, hostname string) ([]netip.Addr, error) {
 				i, ok := known[hostname]
 				if !ok {
 					return nil, errors.New("queried undeclared hostname")
 				}
-				a, b := seed.rows[i][0], seed.rows[i][1]
+				a, b := seed.rows[i].addrs[0], seed.rows[i].addrs[1]
 				switch {
 				case tc.name == "timeout" && i == 0:
 					return nil, errors.New("timeout")
@@ -210,25 +284,86 @@ func TestDiscordRefresh(t *testing.T) {
 				}
 				return
 			}
-			after, err := parseDiscordSnapshot(string(raw))
+			after, err := parseDiscordSnapshot(discordFinland, string(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if after.observedAt.Equal(seed.observedAt) || !slices.Equal(after.rows[0], []netip.Addr{replacement, seed.rows[0][1]}) {
-				t.Fatalf("changed snapshot did not record the new address and timestamp: %s %v", after.observedAt, after.rows[0])
+			if after.observedAt.Equal(seed.observedAt) || !slices.Equal(after.rows[0].addrs, []netip.Addr{replacement, seed.rows[0].addrs[1]}) {
+				t.Fatalf("changed snapshot did not record the new address and timestamp: %s %v", after.observedAt, after.rows[0].addrs)
 			}
-			managed := map[string]preset{}
-			if err := includeDiscordPrefixes([]preset{{ID: "discord"}}, managed, after); err != nil {
+			addrs, err := after.addresses()
+			if err != nil {
 				t.Fatal(err)
 			}
-			prefixes := managed["discord"].Prefixes
-			for _, prefix := range []string{"11.0.0.2/32", "11.0.0.3/32"} {
-				if !slices.Contains(prefixes, prefix) {
-					t.Errorf("missing exact prefix %s", prefix)
+			if _, stale := addrs[netip.MustParseAddr("11.0.0.1")]; len(addrs) != 2*discordHostCount-1 || stale {
+				t.Errorf("duplicate or stale addresses in %d refreshed addresses", len(addrs))
+			}
+		})
+	}
+}
+
+func TestDiscordRefreshRegions(t *testing.T) {
+	const stageHost = "stage-scale1.discord.gg"
+	const southHost = "us-south1.discord.gg"
+	const stage = discordTestHeader + stageHost + " 11.1.0.1 11.1.0.2\n"
+	const south = discordTestHeader + southHost + " 11.2.0.1\n"
+	for _, tc := range []struct {
+		name, southAddr string
+	}{
+		{"partial change", "11.2.0.2"},
+		{"partial no change", "11.2.0.1"},
+		{"total failure", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, discordRegionalDir)
+			finlandPath := filepath.Join(root, discordSnapshotPath)
+			stagePath := filepath.Join(dir, "stage-scale.txt")
+			southPath := filepath.Join(dir, "us-south.txt")
+			finland := discordFixture().marshal()
+			writeFile(t, finlandPath, finland)
+			writeFile(t, stagePath, stage)
+			writeFile(t, southPath, south)
+			var diagnostics bytes.Buffer
+			err := refreshDiscordSnapshots(t.Context(), root, func(_ context.Context, host string) ([]netip.Addr, error) {
+				switch host {
+				case stageHost:
+					// Still one distinct address for one name, but below this region's prior count.
+					return []netip.Addr{netip.MustParseAddr("11.1.0.1")}, nil
+				case southHost:
+					if tc.southAddr != "" {
+						return []netip.Addr{netip.MustParseAddr(tc.southAddr)}, nil
+					}
+				}
+				return nil, errors.New("resolver timeout")
+			}, &diagnostics)
+			if (err != nil) != (tc.southAddr == "") {
+				t.Fatalf("refresh error = %v; diagnostics = %s", err, diagnostics.String())
+			}
+			for _, want := range []string{`region "finland"`, `region "stage-scale"`, "more than 10%"} {
+				if !strings.Contains(diagnostics.String(), want) {
+					t.Errorf("missing %q in diagnostics: %s", want, diagnostics.String())
 				}
 			}
-			if len(prefixes) != 2*discordHostCount-1 || slices.Contains(prefixes, "11.0.0.1/32") {
-				t.Errorf("duplicate or stale addresses in %d exported prefixes", len(prefixes))
+			if strings.Contains(diagnostics.String(), `region "us-south"`) != (tc.southAddr == "") {
+				t.Errorf("wrong US South failure status: %s", diagnostics.String())
+			}
+
+			for path, want := range map[string]string{finlandPath: finland, stagePath: stage, southPath: south} {
+				got, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if path == southPath && tc.southAddr == "11.2.0.2" {
+					s, err := parseDiscordSnapshot("us-south", string(got))
+					if err != nil || s.rows[0].host != southHost ||
+						!slices.Equal(s.rows[0].addrs, []netip.Addr{netip.MustParseAddr(tc.southAddr)}) ||
+						s.observedAt.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
+						t.Fatalf("US South did not refresh its original hostname: %s (%v)", got, err)
+					}
+				} else if string(got) != want {
+					t.Errorf("changed the prior snapshot %s", path)
+				}
 			}
 		})
 	}
