@@ -60,13 +60,14 @@ type source struct {
 }
 
 type presetSpec struct {
-	ID              string   `yaml:"id"`
-	Name            string   `yaml:"name"`
-	Category        string   `yaml:"category"`
-	Description     string   `yaml:"description"`
-	Parts           []part   `yaml:"parts"`
-	Exclude         []string `yaml:"exclude"`
-	ExcludeSubtrees []string `yaml:"exclude_subtrees"`
+	Network         *networkSnapshot `yaml:"network"`
+	ID              string           `yaml:"id"`
+	Name            string           `yaml:"name"`
+	Category        string           `yaml:"category"`
+	Description     string           `yaml:"description"`
+	Parts           []part           `yaml:"parts"`
+	Exclude         []string         `yaml:"exclude"`
+	ExcludeSubtrees []string         `yaml:"exclude_subtrees"`
 }
 
 type part struct {
@@ -213,6 +214,13 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	for _, spec := range r.Presets {
+		if spec.Network != nil {
+			if err := applyNetwork(root, out, spec); err != nil {
+				return fmt.Errorf("preset %s: %w", spec.ID, err)
+			}
+		}
+	}
 	raw, err := marshalCatalog(out)
 	if err != nil {
 		return err
@@ -316,7 +324,7 @@ func loadRecipe(path string) (*recipe, error) {
 			return nil, fmt.Errorf("recipe preset id %q is empty or duplicated", p.ID)
 		}
 		seen[p.ID] = true
-		if len(p.Parts) == 0 {
+		if len(p.Parts) == 0 && p.Network == nil {
 			return nil, fmt.Errorf("preset %s has no parts", p.ID)
 		}
 		for _, domains := range [][]string{p.Exclude, p.ExcludeSubtrees} {
@@ -586,6 +594,9 @@ func compose(r *recipe, sources map[string]*loadedSource, snap *snapshotFile, ch
 	managed := map[string]preset{}
 	order := make([]string, 0, len(r.Presets))
 	for _, spec := range r.Presets {
+		if len(spec.Parts) == 0 && spec.Network != nil {
+			continue // Network-only supplements require an existing catalog entry.
+		}
 		var domains []string
 		for _, part := range spec.Parts {
 			only := make(map[string]bool, len(part.Only))
@@ -837,6 +848,9 @@ func renderSourcesBlock(r *recipe, locked map[string]lockSource) string {
 		var parts []string
 		for _, part := range p.Parts {
 			parts = append(parts, fmt.Sprintf("`%s` (%s)", part.Source, strings.Join(part.Files, ", ")))
+		}
+		if n := p.Network; n != nil {
+			parts = append(parts, fmt.Sprintf("[`%s.cidr`](%s), checked %s, SHA-256 `%s`", p.ID, n.URL, n.Checked, n.SHA256))
 		}
 		b.WriteString(fmt.Sprintf("| `%s` | %s |\n", p.ID, strings.Join(parts, "; ")))
 	}
