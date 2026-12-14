@@ -44,3 +44,9 @@ The **Refresh Discord media snapshot** workflow runs daily at 04:17 UTC and on m
 To enable PR creation, install a GitHub App scoped to this repository with Contents and Pull requests write permissions. Restrict the `discord-media-updates` Actions environment to `main` and store the App private key there as `DISCORD_MEDIA_APP_PRIVATE_KEY`. Then set the repository Actions variable `DISCORD_MEDIA_APP_CLIENT_ID`.
 
 The App opens one proposal at a time on a new `chore/update-discord-media/…` branch. It does not rewrite branches, merge changes, or publish releases. Before merging, compare the proposal with the latest refresh diff and any regional warnings. Close a stale proposal and dispatch the workflow again to propose a replacement. Publish the catalog through the normal tagged release process.
+
+## Roblox
+
+The `roblox` preset covers the website and API hosts under `roblox.com`, assets under `rbxcdn.com` and direct connections to `128.116.0.0/17`. The prefix covers Roblox's production network, not just game sessions. Routing UDP game traffic requires UDP interception and an outbound that supports UDP.
+
+Before changing [the preset](tools/presets/compatibility.json), check the [Roblox website](https://www.roblox.com/) for service hosts and verify both [address registration](https://rdap.arin.net/registry/ip/128.116.0.0) and [route origin](https://stat.ripe.net/data/prefix-overview/data.json?resource=128.116.0.0%2F17). On 2026-12-14 the allocation matched the route announced by Roblox production AS22697. The preset excludes shared hosting zones and other networks without confirmed game use.

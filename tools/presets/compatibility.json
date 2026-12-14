@@ -3113,5 +3113,18 @@
     ],
     "prefixes": [],
     "description": "Yandex smart home, including devices and smart speakers with Alice"
+  },
+  {
+    "id": "roblox",
+    "name": "Roblox",
+    "category": "Games",
+    "domains": [
+      "roblox.com",
+      "rbxcdn.com"
+    ],
+    "prefixes": [
+      "128.116.0.0/17"
+    ],
+    "description": "Roblox website, APIs, assets and production game network"
   }
 ]
