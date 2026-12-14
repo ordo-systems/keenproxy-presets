@@ -61,15 +61,16 @@ type source struct {
 }
 
 type presetSpec struct {
-	After           string           `yaml:"after"`
-	Network         *networkSnapshot `yaml:"network"`
-	ID              string           `yaml:"id"`
-	Name            string           `yaml:"name"`
-	Category        string           `yaml:"category"`
-	Description     string           `yaml:"description"`
-	Parts           []part           `yaml:"parts"`
-	Exclude         []string         `yaml:"exclude"`
-	ExcludeSubtrees []string         `yaml:"exclude_subtrees"`
+	ID              string   `yaml:"id"`
+	Name            string   `yaml:"name"`
+	Category        string   `yaml:"category"`
+	Description     string   `yaml:"description"`
+	After           string   `yaml:"after"`
+	Parts           []part   `yaml:"parts"`
+	Exclude         []string `yaml:"exclude"`
+	ExcludeSubtrees []string `yaml:"exclude_subtrees"`
+
+	Network *networkSnapshot `yaml:"network"`
 }
 
 type part struct {
