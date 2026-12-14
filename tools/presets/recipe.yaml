@@ -183,3 +183,17 @@ presets:
     parts:
       - source: v2fly
         files: [meta]
+
+  - id: roblox
+    after: warthunder
+    name: Roblox
+    category: Games
+    description: Roblox website, APIs, assets and production game network
+    parts:
+      - source: v2fly
+        files: [roblox]
+        only: [roblox.com, rbxcdn.com]
+    network:
+      url: https://rdap.arin.net/registry/ip/128.116.0.0
+      checked: "2026-12-14"
+      sha256: 0c8b3b8d3189daee14e01d7f14b33cbc255d1b5cb760692382bc9e3b59e44ce3

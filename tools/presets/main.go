@@ -31,6 +31,7 @@ import (
 
 // preset matches the JSON consumed by KeenProxy without depending on its runtime.
 type preset struct {
+	after       string
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Category    string   `json:"category"`
@@ -64,9 +65,12 @@ type presetSpec struct {
 	Name            string   `yaml:"name"`
 	Category        string   `yaml:"category"`
 	Description     string   `yaml:"description"`
+	After           string   `yaml:"after"`
 	Parts           []part   `yaml:"parts"`
 	Exclude         []string `yaml:"exclude"`
 	ExcludeSubtrees []string `yaml:"exclude_subtrees"`
+
+	Network *networkSnapshot `yaml:"network"`
 }
 
 type part struct {
@@ -213,6 +217,13 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	for _, spec := range r.Presets {
+		if spec.Network != nil {
+			if err := applyNetwork(root, out, spec); err != nil {
+				return fmt.Errorf("preset %s: %w", spec.ID, err)
+			}
+		}
+	}
 	raw, err := marshalCatalog(out)
 	if err != nil {
 		return err
@@ -316,7 +327,7 @@ func loadRecipe(path string) (*recipe, error) {
 			return nil, fmt.Errorf("recipe preset id %q is empty or duplicated", p.ID)
 		}
 		seen[p.ID] = true
-		if len(p.Parts) == 0 {
+		if len(p.Parts) == 0 && p.Network == nil {
 			return nil, fmt.Errorf("preset %s has no parts", p.ID)
 		}
 		for _, domains := range [][]string{p.Exclude, p.ExcludeSubtrees} {
@@ -586,6 +597,9 @@ func compose(r *recipe, sources map[string]*loadedSource, snap *snapshotFile, ch
 	managed := map[string]preset{}
 	order := make([]string, 0, len(r.Presets))
 	for _, spec := range r.Presets {
+		if len(spec.Parts) == 0 && spec.Network != nil {
+			continue // Network-only supplements require an existing catalog entry.
+		}
 		var domains []string
 		for _, part := range spec.Parts {
 			only := make(map[string]bool, len(part.Only))
@@ -644,7 +658,11 @@ func compose(r *recipe, sources map[string]*loadedSource, snap *snapshotFile, ch
 		if len(domains) == 0 {
 			return nil, nil, fmt.Errorf("preset %s has no domains", spec.ID)
 		}
-		managed[spec.ID] = preset{ID: spec.ID, Name: spec.Name, Category: spec.Category, Domains: domains, Prefixes: []string{}, Description: spec.Description}
+		// Preserve the declared order only when the full selection survived filtering.
+		if len(spec.Parts) == 1 && len(spec.Parts[0].Only) == len(domains) {
+			domains = spec.Parts[0].Only
+		}
+		managed[spec.ID] = preset{after: spec.After, ID: spec.ID, Name: spec.Name, Category: spec.Category, Domains: domains, Prefixes: []string{}, Description: spec.Description}
 		order = append(order, spec.ID)
 	}
 	return managed, order, nil
@@ -775,7 +793,7 @@ func union(a, b []string) []string {
 }
 
 // assembleCatalog preserves existing preset metadata and rule order for matching IDs.
-// Generated records with new IDs are appended in recipe order.
+// New records append in recipe order unless anchored to an earlier entry.
 func assembleCatalog(legacy []preset, managed map[string]preset, order []string) ([]preset, error) {
 	if len(legacy) == 0 {
 		return nil, errors.New("compatibility catalog is empty")
@@ -794,9 +812,19 @@ func assembleCatalog(legacy []preset, managed map[string]preset, order []string)
 		out = append(out, p)
 	}
 	for _, id := range order {
-		if !seen[id] {
-			out = append(out, managed[id])
+		if seen[id] {
+			continue
 		}
+		p := managed[id]
+		if p.after == "" {
+			out = append(out, p)
+			continue
+		}
+		i := slices.IndexFunc(out, func(entry preset) bool { return entry.ID == p.after })
+		if i < 0 {
+			return nil, fmt.Errorf("preset %s: unknown predecessor %q", id, p.after)
+		}
+		out = slices.Insert(out, i+1, p)
 	}
 	return out, nil
 }
@@ -837,6 +865,9 @@ func renderSourcesBlock(r *recipe, locked map[string]lockSource) string {
 		var parts []string
 		for _, part := range p.Parts {
 			parts = append(parts, fmt.Sprintf("`%s` (%s)", part.Source, strings.Join(part.Files, ", ")))
+		}
+		if n := p.Network; n != nil {
+			parts = append(parts, fmt.Sprintf("[`%s.cidr`](%s), checked %s, SHA-256 `%s`", p.ID, n.URL, n.Checked, n.SHA256))
 		}
 		b.WriteString(fmt.Sprintf("| `%s` | %s |\n", p.ID, strings.Join(parts, "; ")))
 	}
