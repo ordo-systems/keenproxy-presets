@@ -59,12 +59,34 @@ func applyNetwork(root string, catalog []preset, spec presetSpec) error {
 	return nil
 }
 
+// Globally reachable exceptions within the IETF protocol block (2001::/23).
+// https://www.iana.org/assignments/iana-ipv6-special-registry/
+var publicIETFNetworks = []netip.Prefix{
+	netip.MustParsePrefix("2001:1::1/128"),
+	netip.MustParsePrefix("2001:1::2/128"),
+	netip.MustParsePrefix("2001:1::3/128"),
+	netip.MustParsePrefix("2001:3::/32"),
+	netip.MustParsePrefix("2001:4:112::/48"),
+	netip.MustParsePrefix("2001:20::/28"),
+	netip.MustParsePrefix("2001:30::/28"),
+}
+
 // Require review before broadening the supported scope beyond /16 or /32.
 func publicNetwork(p netip.Prefix) bool {
 	if p.Addr().Is4() {
 		return p.Bits() >= 16 && p.Addr().IsGlobalUnicast() && !p.Addr().IsPrivate() &&
 			!slices.ContainsFunc(discordSpecialIPv4[:], p.Overlaps)
 	}
-	return p.Bits() >= 32 && netip.MustParsePrefix("2000::/3").Contains(p.Addr()) &&
-		!p.Overlaps(netip.MustParsePrefix("2001:db8::/32")) && !p.Overlaps(netip.MustParsePrefix("3fff::/20"))
+	if p.Bits() < 32 || !netip.MustParsePrefix("2000::/3").Contains(p.Addr()) {
+		return false
+	}
+	if p.Overlaps(netip.MustParsePrefix("2001::/23")) {
+		return slices.ContainsFunc(publicIETFNetworks, func(allowed netip.Prefix) bool {
+			return p.Bits() >= allowed.Bits() && allowed.Contains(p.Addr())
+		})
+	}
+	// Documentation ranges and 6to4, whose global reachability is not guaranteed.
+	return !p.Overlaps(netip.MustParsePrefix("2001:db8::/32")) &&
+		!p.Overlaps(netip.MustParsePrefix("3fff::/20")) &&
+		!p.Overlaps(netip.MustParsePrefix("2002::/16"))
 }
