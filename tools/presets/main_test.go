@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,59 @@ func TestAssembleCatalogKeepsHistoricalAndSupplementedPresets(t *testing.T) {
 		got[2].ID != "new" {
 		t.Fatalf("assembled catalog = %+v", got)
 	}
+}
+
+func TestTelegramRoutingScope(t *testing.T) {
+	base, err := loadCatalog("compatibility.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := loadRecipe("recipe.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Presets, func(s presetSpec) bool { return s.ID == "telegram" })
+	if i < 0 || r.Presets[i].Network == nil {
+		t.Fatal("missing Telegram network source")
+	}
+	r.Presets = r.Presets[i : i+1]
+	managed, order, err := compose(r, nil, &snapshotFile{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := assembleCatalog(base, managed, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyNetwork("../..", catalog, r.Presets[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range catalog {
+		if p.ID != "telegram" {
+			continue
+		}
+		if !slices.Contains(p.Domains, "t.me") || !slices.Contains(p.Domains, "telegram.org") {
+			t.Fatal("missing Telegram domain rules")
+		}
+		if len(p.Prefixes) != 14 {
+			t.Fatalf("got %d Telegram prefixes, want 14 from the reviewed snapshot", len(p.Prefixes))
+		}
+		var networks []netip.Prefix
+		for _, raw := range p.Prefixes {
+			networks = append(networks, netip.MustParsePrefix(raw))
+		}
+		for address, want := range map[string]bool{
+			"149.154.167.51": true, "91.108.23.255": true, "2001:b28:f23d::1": true,
+			"91.108.24.0": false, "5.28.192.1": false,
+		} {
+			ip := netip.MustParseAddr(address)
+			if slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(ip) }) != want {
+				t.Errorf("Telegram match for %s: want %t", address, want)
+			}
+		}
+		return
+	}
+	t.Fatal("missing Telegram preset")
 }
 
 func TestComposeFiltersRulesByRoutingScope(t *testing.T) {

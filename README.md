@@ -20,6 +20,21 @@ Generator code and project-authored seed files use GPL-3.0-only. The preserved u
 
 The normal build and release do not depend on live DNS. Run the `Catalog` workflow manually to request a separate live DNS audit.
 
+## Telegram addresses
+
+The `telegram` preset matches domains and direct connections to the nine IPv4 and five IPv6 networks in [Telegram's CIDR list](https://core.telegram.org/resources/cidr.txt), checked on 2026-12-14. This covers data centers and CDN endpoints within those networks. Other hosting, proxy and CDN ranges stay out of the preset because they may carry unrelated traffic. IPv6 rules only apply where the client traffic reaches the routing engine.
+
+The [recipe](tools/presets/recipe.yaml) pins the raw [CIDR snapshot](tools/presets/data/telegram.cidr) by SHA-256. It supplements the existing domain rules without changing their order. Builds and clients never fetch the list. To review a refresh:
+
+```sh
+mkdir -p dist
+curl -fsSL https://core.telegram.org/resources/cidr.txt -o dist/telegram.cidr
+diff -u tools/presets/data/telegram.cidr dist/telegram.cidr
+shasum -a 256 dist/telegram.cidr
+```
+
+Check additions and removals against the official list. Keep the published prefix lengths. Update the snapshot, recipe date and digest together, adjust the reviewed counts and run the tests, offline build and `-offline -check` with the pinned archives cached.
+
 ## Discord media addresses
 
 The `discord` preset keeps its domain rules and adds one IPv4 `/32` per distinct address in the committed DNS snapshots. The [Finland snapshot](tools/presets/data/discord-media.snapshot.txt) retains `finland14000.discord.gg` through `finland14147.discord.gg`, the range reported in [KeenProxy #87](https://github.com/ordo-systems/keen-proxy/issues/87). The [other snapshots](tools/presets/data/discord-media) add Santiago (27 hosts), South Korea (133), Tel Aviv (15), US South (36), and Stage Scale (6, a media category rather than a region).
