@@ -1,10 +1,30 @@
 package main
 
 import (
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"testing"
 )
+
+func TestIPv6SpecialPurposeScope(t *testing.T) {
+	for _, raw := range []string{
+		"2001:2::/48", "2001:2::1/128", "2001:2::/32", "2001:1::/126",
+		"2001:4::/32", "2001:10::/32", "2001::/32", "2002:c000:201::/48", "3fff:1::/48",
+	} {
+		if publicNetwork(netip.MustParsePrefix(raw)) {
+			t.Errorf("accepted special-purpose range %s", raw)
+		}
+	}
+	for _, raw := range []string{
+		"2001:1::1/128", "2001:1::2/128", "2001:1::3/128", "2001:3::/32",
+		"2001:4:112::/48", "2001:20::/32", "2001:3f::/32", "2001:200::/32", "2620:4f:8000::/48",
+	} {
+		if !publicNetwork(netip.MustParsePrefix(raw)) {
+			t.Errorf("rejected public assignment %s", raw)
+		}
+	}
+}
 
 func TestNetworkSnapshot(t *testing.T) {
 	root := t.TempDir()
