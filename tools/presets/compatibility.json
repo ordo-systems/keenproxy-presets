@@ -2774,19 +2774,6 @@
     "description": "War Thunder and Gaijin: game, launcher and anti-cheat"
   },
   {
-    "id": "roblox",
-    "name": "Roblox",
-    "category": "Games",
-    "domains": [
-      "roblox.com",
-      "rbxcdn.com"
-    ],
-    "prefixes": [
-      "128.116.0.0/17"
-    ],
-    "description": "Roblox website, APIs, assets and production game network"
-  },
-  {
     "id": "github",
     "name": "GitHub and Copilot",
     "category": "Development",

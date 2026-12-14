@@ -49,4 +49,16 @@ The App opens one proposal at a time on a new `chore/update-discord-media/…` b
 
 The `roblox` preset covers the website and API hosts under `roblox.com`, assets under `rbxcdn.com` and direct connections to `128.116.0.0/17`. The prefix covers Roblox's production network, not just game sessions. Routing UDP game traffic requires UDP interception and an outbound that supports UDP.
 
-Before changing [the preset](tools/presets/compatibility.json), check the [Roblox website](https://www.roblox.com/) for service hosts and verify both [address registration](https://rdap.arin.net/registry/ip/128.116.0.0) and [route origin](https://stat.ripe.net/data/prefix-overview/data.json?resource=128.116.0.0%2F17). On 2026-12-14 the allocation matched the route announced by Roblox production AS22697. The preset excludes shared hosting zones and other networks without confirmed game use.
+The [recipe](tools/presets/recipe.yaml) selects two suffixes from the pinned MIT [v2fly Roblox file](https://github.com/v2fly/domain-list-community/blob/98c43cad27fa8f02043858763709fe4a95432ffb/data/roblox). The `after` field places this new preset immediately after `warthunder`. Review the `v2fly` Roblox entry in the preserved snapshot when updating the source. Keep shared hosting zones out of the selection.
+
+To reproduce the [network snapshot](tools/presets/data/roblox.cidr), extract the address fact from ARIN and check that [RIPEstat](https://stat.ripe.net/data/prefix-overview/data.json?resource=128.116.0.0%2F17) shows the same prefix announced by Roblox production AS22697. Do not import every route announced by the AS.
+
+```sh
+mkdir -p dist
+curl -fsSL https://rdap.arin.net/registry/ip/128.116.0.0 |
+  jq -er 'select(.name=="RC-376" and (.cidr0_cidrs|length)==1) | .cidr0_cidrs[0] | "\(.v4prefix)/\(.length)"' > dist/roblox.cidr
+diff -u tools/presets/data/roblox.cidr dist/roblox.cidr
+shasum -a 256 dist/roblox.cidr
+```
+
+After review, update the snapshot, check date and digest together. Run the offline build and `-offline -check` with the pinned archives cached.
