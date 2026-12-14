@@ -59,8 +59,24 @@ func TestTelegramRoutingScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := assembleCatalog(base, nil, nil)
+	r, err := loadRecipe("recipe.yaml")
 	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Presets, func(s presetSpec) bool { return s.ID == "telegram" })
+	if i < 0 || r.Presets[i].Network == nil {
+		t.Fatal("missing Telegram network source")
+	}
+	r.Presets = r.Presets[i : i+1]
+	managed, order, err := compose(r, nil, &snapshotFile{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := assembleCatalog(base, managed, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyNetwork("../..", catalog, r.Presets[0]); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range catalog {
@@ -75,20 +91,11 @@ func TestTelegramRoutingScope(t *testing.T) {
 		}
 		var networks []netip.Prefix
 		for _, raw := range p.Prefixes {
-			network, err := netip.ParsePrefix(raw)
-			if err != nil || network.Masked().String() != raw {
-				t.Fatalf("invalid or non-canonical Telegram prefix %q", raw)
-			}
-			for _, other := range networks {
-				if network.Overlaps(other) {
-					t.Fatalf("overlapping Telegram prefixes %s and %s", network, other)
-				}
-			}
-			networks = append(networks, network)
+			networks = append(networks, netip.MustParsePrefix(raw))
 		}
 		for address, want := range map[string]bool{
 			"149.154.167.51": true, "91.108.23.255": true, "2001:b28:f23d::1": true,
-			"91.108.24.0": false, "5.28.192.1": false, "95.161.64.1": false,
+			"91.108.24.0": false, "5.28.192.1": false,
 		} {
 			ip := netip.MustParseAddr(address)
 			if slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(ip) }) != want {

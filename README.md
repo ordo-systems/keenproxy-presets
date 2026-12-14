@@ -24,7 +24,16 @@ The normal build and release do not depend on live DNS. Run the `Catalog` workfl
 
 The `telegram` preset matches domains and direct connections to the nine IPv4 and five IPv6 networks in [Telegram's CIDR list](https://core.telegram.org/resources/cidr.txt), checked on 2026-12-14. This covers data centers and CDN endpoints within those networks. Other hosting, proxy and CDN ranges stay out of the preset because they may carry unrelated traffic. IPv6 rules only apply where the client traffic reaches the routing engine.
 
-To refresh, compare the official list with `telegram.prefixes` in [the compatibility catalog](tools/presets/compatibility.json). Review additions and removals, keep the published prefix lengths, update the date and counts, and run the tests and catalog build above. Builds and clients never fetch the list.
+The [recipe](tools/presets/recipe.yaml) pins the raw [CIDR snapshot](tools/presets/data/telegram.cidr) by SHA-256. It supplements the existing domain rules without changing their order. Builds and clients never fetch the list. To review a refresh:
+
+```sh
+mkdir -p dist
+curl -fsSL https://core.telegram.org/resources/cidr.txt -o dist/telegram.cidr
+diff -u tools/presets/data/telegram.cidr dist/telegram.cidr
+shasum -a 256 dist/telegram.cidr
+```
+
+Check additions and removals against the official list. Keep the published prefix lengths. Update the snapshot, recipe date and digest together, adjust the reviewed counts and run the tests, offline build and `-offline -check` with the pinned archives cached.
 
 ## Discord media addresses
 
