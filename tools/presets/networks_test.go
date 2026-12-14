@@ -10,6 +10,7 @@ import (
 func TestIPv6SpecialPurposeScope(t *testing.T) {
 	for _, raw := range []string{
 		"2001:2::/48", "2001:2::1/128", "2001:2::/32", "2001:1::/126",
+		"2001:1::2/127", // Two distinct public anycast assignments, not one network.
 		"2001:4::/32", "2001:10::/32", "2001::/32", "2002:c000:201::/48", "3fff:1::/48",
 	} {
 		if publicNetwork(netip.MustParsePrefix(raw)) {
